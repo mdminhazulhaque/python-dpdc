@@ -10,15 +10,17 @@ This is a Python CLI tool for interacting with Dhaka Power Distribution Company 
 
 ### Core Components
 
-**dpdc/dpdc.py** - GraphQL API Client Layer
-- `DpdcPrepaid` class handles GraphQL communication with DPDC endpoints
-- **Two-step authentication**:
+**dpdc/dpdc.py** - stateless GraphQL API engine
+- `DpdcPrepaid(customer_number)` handles GraphQL communication, **no file/env I/O**
+- Safe to instantiate per-request in FastAPI/Django
+- **App-level auth** (not per-user): a fixed client id/secret fetches a short-lived access token transparently; there is no user login/token to persist
   1. POST to `/auth/login/generate-bearer` with client credentials → get bearer token
   2. Use token in subsequent GraphQL queries
 - Auth URL: `https://amiapp.dpdc.org.bd/auth/login/generate-bearer`
 - Usage URL: `https://amiapp.dpdc.org.bd/usage/usage-service`
-- Token cached in `_access_token` instance variable (reused across requests)
-- Type hints throughout using `typing` module
+- Token cached in `_access_token` instance variable (reused within the instance only)
+- `_balance_details()` runs the shared query once; `get_balance()` / `get_customer_info()` project different fields from it
+- Methods return plain JSON-serializable **dicts**; the CLI handles table formatting
 
 **dpdc/main.py** - CLI Layer
 - Click-based CLI using decorator pattern (`@app.command(name="...")`)
@@ -147,12 +149,15 @@ GraphQL response structure:
 }
 ```
 
-Returns `List[List[str]]` of `[key, value]` pairs for all fields.
+`get_balance()` returns a dict projecting: `account_id, account_type,
+balance_remaining, connection_status`.
 
 ### Customer Info
 
-Uses same `postBalanceDetails` query - no separate endpoint.
-Both `get_balance()` and `get_customer_info()` return identical data.
+Uses same `postBalanceDetails` query - no separate endpoint. `get_customer_info()`
+returns a dict projecting: `account_id, customer_name, customer_class,
+mobile_number`. Both methods share one upstream query shape but return
+different field subsets.
 
 ## CLI Design Pattern
 
